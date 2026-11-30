@@ -1,4 +1,3 @@
-
 <?php
 /**
  * FCM Sender PHP HTTP v1
@@ -24,34 +23,31 @@ function base64url(string $data): string
 }
 
 /**
- * 
+ * Kirim HTTP POST dengan cURL, kembalikan [status, body].
  */
 function httpPost(string $url, string $body, array $headers): array
 {
     $ch = curl_init($url);
 
-    $caFile = 'C:/laragon/etc/ssl/cacert.pem';
-
-    if (!file_exists($caFile)) {
-        throw new RuntimeException(
-            "CA certificate tidak ditemukan: $caFile"
-        );
-    }
-
-    curl_setopt_array($ch, [
+    $options = [
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => $body,
         CURLOPT_HTTPHEADER => $headers,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 30,
 
-        // Certificate CA
-        CURLOPT_CAINFO => $caFile,
-
         // SSL verification tetap aktif
         CURLOPT_SSL_VERIFYPEER => true,
         CURLOPT_SSL_VERIFYHOST => 2,
-    ]);
+    ];
+
+    // Pakai sertifikat Laragon hanya jika file-nya ada
+    $caFile = 'C:/laragon/etc/ssl/cacert.pem';
+    if (file_exists($caFile)) {
+        $options[CURLOPT_CAINFO] = $caFile;
+    }
+
+    curl_setopt_array($ch, $options);
 
     $response = curl_exec($ch);
 
@@ -157,7 +153,7 @@ function sendNotification(array $form): array
     if (!file_exists(SERVICE_ACCOUNT_FILE)) {
         throw new RuntimeException(
             'service-account.json tidak ditemukan. ' .
-            'Letakkan file di folder php atau folder notification_sender.'
+            'Letakkan file di folder php atau folder backend.'
         );
     }
 
@@ -190,6 +186,10 @@ function sendNotification(array $form): array
 
     if (trim($form['image']) !== '') {
         $message['notification']['image'] =
+            trim($form['image']);
+
+        // Khusus Android: gambar juga dikirim lewat android.notification.image
+        $message['android']['notification']['image'] =
             trim($form['image']);
     }
 
@@ -267,7 +267,6 @@ function e(string $s): string
     );
 }
 ?>
-
 <!DOCTYPE html>
 <html lang="id">
 <head>
