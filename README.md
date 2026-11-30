@@ -1,17 +1,19 @@
-# latihan_week8
+# Firebase Notification - Flutter
 
-A new Flutter project.
+Nama : Fadia Nurcholifah
+NIM : 1124160120
+Kelas : TI 24 P SE-3
 
-## Getting Started
+## Rincian
 
-This project is a starting point for a Flutter application.
+Mengonfigurasi Firebase Cloud Messaging pada aplikasi Flutter dan mengirimkan notifikasi dari backend PHP (`backend/php`).
 
-A few resources to get you started if this is your first Flutter project:
+Tujuan : Memastikan notifikasi yang dikirim melalui backend dapat muncul di aplikasi Flutter pada kondisi foreground, background, dan terminated.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## Screenshot
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+![Dashboard](assets/dashboard.jpeg)
+
+![Berhasil](assets/berhasil.png)
+
+![Notifikasi](assets/notif.jpeg)
