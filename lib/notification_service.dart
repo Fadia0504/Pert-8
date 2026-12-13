@@ -1,25 +1,24 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import 'package:latihan_week8/api/api_service.dart';
 import 'package:latihan_week8/firebase_options.dart';
 import 'package:latihan_week8/notification_detail_screen.dart';
 
 /// Navigator global agar halaman detail notifikasi
 /// dapat dibuka dari NotificationService.
-final GlobalKey<NavigatorState> navigatorKey =
-    GlobalKey<NavigatorState>();
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 /// Handler pesan saat aplikasi berada di background.
 /// Fungsi wajib top-level dan menggunakan pragma.
 @pragma('vm:entry-point')
-Future<void> firebaseMessagingBackgroundHandler(
-    RemoteMessage message) async {
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
@@ -32,14 +31,29 @@ Future<void> firebaseMessagingBackgroundHandler(
 class NotificationService {
   NotificationService._();
 
-  static final FirebaseMessaging _messaging =
-      FirebaseMessaging.instance;
+  static final FirebaseMessaging _messaging = FirebaseMessaging.instance;
 
   static final FlutterLocalNotificationsPlugin _localNotif =
       FlutterLocalNotificationsPlugin();
 
-  static const AndroidNotificationChannel _channel =
-      AndroidNotificationChannel(
+  /// [Materi 9] Siaran "ada pesan baru masuk saat aplikasi dibuka".
+  /// Dashboard mendengarkan stream ini untuk memperbarui badge kotak masuk.
+  static final StreamController<RemoteMessage> _foregroundController =
+      StreamController<RemoteMessage>.broadcast();
+  static Stream<RemoteMessage> get onForegroundMessage =>
+      _foregroundController.stream;
+
+  /// [Materi 9] Ambil FCM token HP ini (untuk didaftarkan ke backend).
+  static Future<String?> getToken() async {
+    try {
+      return await _messaging.getToken();
+    } catch (e) {
+      debugPrint('[FCM] Gagal mengambil token: $e');
+      return null;
+    }
+  }
+
+  static const AndroidNotificationChannel _channel = AndroidNotificationChannel(
     'high_importance_channel',
     'Notifikasi Penting',
     description: 'Channel notifikasi Firebase',
@@ -47,31 +61,26 @@ class NotificationService {
   );
 
   static Future<void> init() async {
-    // Minta izin notifikasi.
+    // 1. Minta izin notifikasi.
     final settings = await _messaging.requestPermission(
       alert: true,
       badge: true,
       sound: true,
     );
 
-    debugPrint(
-      '[FCM] Permission: ${settings.authorizationStatus}',
-    );
+    debugPrint('[FCM] Permission: ${settings.authorizationStatus}');
 
-    // Inisialisasi local notification.
-    const androidInit =
-        AndroidInitializationSettings('@mipmap/ic_launcher');
+    // 2. Inisialisasi local notification.
+    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
 
     await _localNotif.initialize(
       settings: const InitializationSettings(
         android: androidInit,
       ),
-      onDidReceiveNotificationResponse:
-          (NotificationResponse response) {
+      onDidReceiveNotificationResponse: (NotificationResponse response) {
         if (response.payload != null) {
           _openDetail(
-            jsonDecode(response.payload!)
-                as Map<String, dynamic>,
+            jsonDecode(response.payload!) as Map<String, dynamic>,
           );
         }
       },
@@ -83,50 +92,50 @@ class NotificationService {
             AndroidFlutterLocalNotificationsPlugin>()
         ?.createNotificationChannel(_channel);
 
-    // Ambil FCM token.
+    // 3. Ambil FCM token.
     try {
       final token = await _messaging.getToken();
-
       debugPrint('[FCM] TOKEN: $token');
     } catch (e) {
       debugPrint('[FCM] Gagal mengambil token: $e');
     }
 
     _messaging.onTokenRefresh.listen((newToken) async {
-      debugPrint('[FCM] Token diperbarui');
-
-      await saveTokenToFirestore(token: newToken);
+      debugPrint('[FCM] TOKEN BARU: $newToken');
+      // [Materi 9] Token berganti → beri tahu backend (jika sedang login)
+      if (FirebaseAuth.instance.currentUser != null) {
+        try {
+          await ApiService.registerDevice(newToken);
+        } on ApiException catch (e) {
+          debugPrint('[API] Gagal memperbarui token: $e');
+        }
+      }
     });
 
-    FirebaseMessaging.onMessage.listen(
-      _showForegroundNotification,
-    );
+    // 4. [Materi 9] Subscribe ke topic "kelas" (kirim ke banyak device sekaligus)
+    await _messaging.subscribeToTopic('kelas');
 
-    // Aplikasi dibuka dari notifikasi saat background.
-    FirebaseMessaging.onMessageOpenedApp.listen(
-      (RemoteMessage message) {
-        debugPrint('[FCM] Dibuka dari background');
+    // 5. FOREGROUND.
+    FirebaseMessaging.onMessage.listen(_showForegroundNotification);
 
-        _openDetail(_messageToMap(message));
-      },
-    );
+    // 6. Aplikasi dibuka dari notifikasi saat background.
+    FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+      debugPrint('[FCM] Dibuka dari background');
+      _openDetail(_messageToMap(message));
+    });
 
-    // Aplikasi dibuka melalui notifikasi saat terminated.
-    final initialMessage =
-        await _messaging.getInitialMessage();
+    // 7. Aplikasi dibuka melalui notifikasi saat terminated.
+    final initialMessage = await _messaging.getInitialMessage();
 
     if (initialMessage != null) {
       debugPrint('[FCM] Dibuka dari terminated');
-
       _openDetail(_messageToMap(initialMessage));
     }
 
-    // Handle local notification yang membuka aplikasi.
-    final launchDetails =
-        await _localNotif.getNotificationAppLaunchDetails();
+    // 8. Handle local notification yang membuka aplikasi.
+    final launchDetails = await _localNotif.getNotificationAppLaunchDetails();
 
-    final payload =
-        launchDetails?.notificationResponse?.payload;
+    final payload = launchDetails?.notificationResponse?.payload;
 
     if ((launchDetails?.didNotificationLaunchApp ?? false) &&
         payload != null) {
@@ -136,62 +145,11 @@ class NotificationService {
     }
   }
 
-  /// Subscribe perangkat ke topic kelas.
-  static Future<void> subscribeToTopic() async {
-    await _messaging.subscribeToTopic('kelas');
-
-    debugPrint('[FCM] Berhasil subscribe ke topic kelas');
-  }
-
-  /// Unsubscribe perangkat dari topic kelas.
-  static Future<void> unsubscribeFromTopic() async {
-    await _messaging.unsubscribeFromTopic('kelas');
-
-    debugPrint('[FCM] Berhasil unsubscribe dari topic kelas');
-  }
-
-  /// Simpan token pada users/{uid}.
-  ///
-  /// Hanya menyimpan token jika pengguna sudah login.
-  static Future<void> saveTokenToFirestore({
-    String? token,
-  }) async {
-    final user = FirebaseAuth.instance.currentUser;
-
-    if (user == null) {
-      debugPrint('[FCM] User belum login, token tidak disimpan');
-      return;
-    }
-
-    // Jika token tidak diberikan, ambil token perangkat.
-    final fcmToken = token ?? await _messaging.getToken();
-
-    if (fcmToken == null || fcmToken.isEmpty) {
-      debugPrint('[FCM] Token kosong');
-      return;
-    }
-
-    await FirebaseFirestore.instance
-        .collection('users')
-        .doc(user.uid)
-        .set(
-      {
-        'uid': user.uid,
-        'email': user.email,
-        'fcmToken': fcmToken,
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
-
-    debugPrint('[FCM] Token tersimpan ke Firestore');
-  }
-
   static Future<void> _showForegroundNotification(
       RemoteMessage message) async {
-    debugPrint(
-      '[FCM] Foreground: ${message.notification?.title}',
-    );
+    debugPrint('[FCM] Foreground: ${message.notification?.title}');
+
+    _foregroundController.add(message); // [Materi 9]
 
     final notification = message.notification;
 
@@ -215,8 +173,7 @@ class NotificationService {
     );
   }
 
-  static Map<String, dynamic> _messageToMap(
-      RemoteMessage message) {
+  static Map<String, dynamic> _messageToMap(RemoteMessage message) {
     return {
       'title': message.notification?.title ?? '-',
       'body': message.notification?.body ?? '-',
