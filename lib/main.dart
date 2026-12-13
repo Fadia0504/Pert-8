@@ -3,10 +3,9 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
-import 'package:latihan_week8/fcm_token_card.dart';
 import 'package:latihan_week8/firebase_options.dart';
 import 'package:latihan_week8/notification_service.dart';
-
+import 'package:latihan_week8/screens/dashboard_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,7 +25,6 @@ Future<void> main() async {
   // Inisialisasi Notification Service.
   await NotificationService.init();
 }
-
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -52,8 +50,6 @@ class MyApp extends StatelessWidget {
   }
 }
 
-
-
 class AuthWrapper extends StatelessWidget {
   const AuthWrapper({super.key});
 
@@ -63,8 +59,7 @@ class AuthWrapper extends StatelessWidget {
       stream: FirebaseAuth.instance.authStateChanges(),
       builder: (context, snapshot) {
         // Loading status login.
-        if (snapshot.connectionState ==
-            ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
             body: Center(
               child: CircularProgressIndicator(),
@@ -74,7 +69,9 @@ class AuthWrapper extends StatelessWidget {
 
         // Jika login, masuk Dashboard.
         if (snapshot.hasData) {
-          return UserInfoScreen(
+          // [Materi 9] Dashboard baru yang terhubung ke backend API
+          return DashboardScreen(
+            key: ValueKey(snapshot.data!.uid), // ganti akun → layar baru
             user: snapshot.data!,
           );
         }
@@ -86,8 +83,6 @@ class AuthWrapper extends StatelessWidget {
   }
 }
 
-
-
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -96,11 +91,9 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final TextEditingController _emailController =
-      TextEditingController();
+  final TextEditingController _emailController = TextEditingController();
 
-  final TextEditingController _passwordController =
-      TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
 
   bool _isLoading = false;
   String? _errorMessage;
@@ -117,14 +110,11 @@ class _LoginScreenState extends State<LoginScreen> {
         email: _emailController.text.trim(),
         password: _passwordController.text.trim(),
       );
-
-
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
 
       setState(() {
-        _errorMessage =
-            e.message ?? 'Terjadi kesalahan saat login.';
+        _errorMessage = e.message ?? 'Terjadi kesalahan saat login.';
       });
     } catch (e) {
       if (!mounted) return;
@@ -213,297 +203,6 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-
-class UserInfoScreen extends StatefulWidget {
-  final User user;
-
-  const UserInfoScreen({
-    super.key,
-    required this.user,
-  });
-
-  @override
-  State<UserInfoScreen> createState() =>
-      _UserInfoScreenState();
-}
-
-class _UserInfoScreenState extends State<UserInfoScreen> {
-  bool _isSubscribed = false;
-
-  bool _isTopicLoading = false;
-
-  @override
-  void initState() {
-    super.initState();
-
-    // Setelah user login dan masuk Dashboard,
-    // simpan FCM token ke Firestore.
-    _saveUserToken();
-  }
-
-
-  Future<void> _saveUserToken() async {
-    try {
-      await NotificationService.saveTokenToFirestore();
-
-      debugPrint(
-        '[Firestore] Token user berhasil disimpan',
-      );
-    } catch (e) {
-      debugPrint(
-        '[Firestore] Gagal menyimpan token: $e',
-      );
-    }
-  }
-
-
-  Future<void> _subscribe() async {
-    setState(() {
-      _isTopicLoading = true;
-    });
-
-    try {
-      await NotificationService.subscribeToTopic();
-
-      if (!mounted) return;
-
-      setState(() {
-        _isSubscribed = true;
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Berhasil subscribe topic kelas',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Subscribe gagal: $e'),
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isTopicLoading = false;
-        });
-      }
-    }
-  }
-
-
-  Future<void> _unsubscribe() async {
-    setState(() {
-      _isTopicLoading = true;
-    });
-
-    try {
-      await NotificationService.unsubscribeFromTopic();
-
-      if (!mounted) return;
-
-      setState(() {
-        _isSubscribed = false;
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Berhasil unsubscribe topic kelas',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unsubscribe gagal: $e'),
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isTopicLoading = false;
-        });
-      }
-    }
-  }
-
-  /// Logout Firebase.
-  Future<void> _logout() async {
-    await FirebaseAuth.instance.signOut();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Dashboard User'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: _logout,
-            tooltip: 'Logout',
-          ),
-        ],
-      ),
-
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.account_circle,
-              size: 100,
-              color: Colors.blue,
-            ),
-
-            const SizedBox(height: 16),
-
-            const Text(
-              'Login Berhasil!',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // INFORMASI USER
-            Card(
-              elevation: 4,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'UID: ${widget.user.uid}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-
-                    const SizedBox(height: 8),
-
-                    Text(
-                      'Email: ${widget.user.email ?? "-"}',
-                    ),
-
-                    const SizedBox(height: 8),
-
-                    Text(
-                      'Email Terverifikasi: '
-                      '${widget.user.emailVerified ? "Ya" : "Tidak"}',
-                    ),
-
-                    const SizedBox(height: 8),
-
-                    Text(
-                      'Terakhir Login: '
-                      '${widget.user.metadata.lastSignInTime}',
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // KARTU FCM TOKEN
-            const FcmTokenCard(),
-
-            const SizedBox(height: 24),
-
-            
-
-            const Text(
-              'Pengaturan Topic Notifikasi',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            // Status subscribe perangkat.
-            Text(
-              _isSubscribed
-                  ? 'Status: Subscribe topic kelas'
-                  : 'Status: Belum subscribe topic kelas',
-            ),
-
-            const SizedBox(height: 12),
-
-            // Tombol subscribe.
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed:
-                    (_isTopicLoading || _isSubscribed)
-                        ? null
-                        : _subscribe,
-                icon: const Icon(Icons.notifications_active),
-                label: const Text(
-                  'Subscribe Topic kelas',
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 8),
-
-            // Tombol unsubscribe.
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed:
-                    (_isTopicLoading || !_isSubscribed)
-                        ? null
-                        : _unsubscribe,
-                icon: const Icon(Icons.notifications_off),
-                label: const Text(
-                  'Unsubscribe Topic kelas',
-                ),
-              ),
-            ),
-
-            if (_isTopicLoading) ...[
-              const SizedBox(height: 12),
-              const CircularProgressIndicator(),
-            ],
-
-            const SizedBox(height: 24),
-
-            
-            const Card(
-              child: ListTile(
-                leading: Icon(
-                  Icons.cloud_done,
-                  color: Colors.green,
-                ),
-                title: Text('Firestore Token'),
-                subtitle: Text(
-                  'Token FCM disimpan pada users/{uid} '
-                  'setelah login.',
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );
